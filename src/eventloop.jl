@@ -82,41 +82,70 @@ end
 Main loop of a kernel. Runs the event loops for the control, shell, and iopub sockets
 (note: in IJulia the shell socket is called `requests`).
 """
-function waitloop(kernel)
-    control_msgs = Channel{Msg}(32) do ch
-        task_local_storage(:IJulia_task, "control msgs receive task")
-        while isopen(kernel.control[])
-            try
-                msg::Msg = recv_ipython(kernel.control[], kernel)
-                put!(ch, msg)
-            catch e
-                if kernel.shutting_down[] || isa(e, EOFError)
-                    # an EOFError is because of a closed socket
-                    return
-                else
-                    rethrow()
-                end
-            end
-            yield()
-        end
-    end
+function waitloop(kernel::Kernel)
+    control_msgs = Channel{Msg}(Inf)
+    request_msgs = Channel{Msg}(Inf)
+    iopub_msgs = Channel{Msg}(Inf)
 
-    iopub_msgs = Channel{Msg}(32)
-    request_msgs = Channel{Msg}(32) do ch
-        task_local_storage(:IJulia_task, "request msgs receive task")
-        while isopen(kernel.requests[])
+    bind(control_msgs, @async let poller = kernel.control_poller[], control = kernel.control[], inproc = kernel.control_inproc_pull[]
+        task_local_storage(:IJulia_task, "control conductor")
+
+        while isopen(control)
             try
-                msg::Msg = recv_ipython(kernel.requests[], kernel)
-                if haskey(iopub_handlers, msg.header["msg_type"])
-                    put!(iopub_msgs, msg)
-                else
-                    put!(ch, msg)
+                @vprintln("Control conductor: waiting on poller")
+                pr = wait(poller)
+
+                if pr.socket === control
+                    @vprintln("Control conductor: received from Jupyter")
+                    msg::Msg = recv_ipython(control, kernel)
+                    put!(control_msgs, msg)
+                elseif pr.socket === inproc
+                    @vprintln("Control conductor: forwarding from inproc to Jupyter")
+                    data = ZMQ.recv_multipart(inproc)
+                    ZMQ.send_multipart(control, data)
                 end
             catch e
-                if kernel.shutting_down[] || isa(e, EOFError)
+                if kernel.shutting_down[] || isa(e, EOFError) || !isopen(control) || !isopen(poller)
+                    # an EOFError is because of a closed socket when trying to read
+                    # wait(::PollResult) can throw either ArgumentError or ErrorException if the socket is closed;
+                    # checking if it's closed is simpler than checking for either possible error from wait
+                    break
+                else
+                    rethrow()
+                end
+            end
+            yield()
+        end
+    end)
+
+    t2 = @async let poller = kernel.requests_poller[], requests = kernel.requests[], inproc = kernel.requests_inproc_pull[]
+        task_local_storage(:IJulia_task, "requests conductor")
+
+        while isopen(requests)
+            try
+                @vprintln("Requests conductor: waiting on poller")
+                pr = wait(poller)
+
+                if pr.socket === requests
+                    @vprintln("Requests conductor: received from Jupyter")
+                    msg::Msg = recv_ipython(requests, kernel)
+                    if haskey(IOPUB_HANDLERS, msg.header["msg_type"])
+                        put!(iopub_msgs, msg)
+                    else
+                        put!(request_msgs, msg)
+                    end
+                elseif pr.socket === inproc
+                    @vprintln("Requests conductor: forwarding from inproc to Jupyter")
+                    data = ZMQ.recv_multipart(inproc)
+                    ZMQ.send_multipart(requests, data)
+                end
+            catch e
+                if kernel.shutting_down[] || isa(e, EOFError) || !isopen(requests) || !isopen(poller)
                     close(iopub_msgs) # otherwise iopubs_msg would remain open, but with no producer anymore
-                    # an EOFError is because of a closed socket
-                    return
+                    # an EOFError is because of a closed socket when trying to read
+                    # wait(::PollResult) can throw either ArgumentError or ErrorException if the socket is closed;
+                    # checking if it's closed is simpler than checking for either possible error from wait
+                    break
                 else
                     rethrow()
                 end
@@ -124,20 +153,23 @@ function waitloop(kernel)
             yield()
         end
     end
+    errormonitor(t2)
+    bind(request_msgs, t2)
 
     # tasks must all be on the same thread as the `waitloop` calling thread, because
     # `throwto` can't cross/change threads
+    # Handler tasks - send via inproc sockets
     control_task = @async begin
-        task_local_storage(:IJulia_task, "control handle/write task")
-        eventloop(kernel.control[], kernel, control_msgs, handlers)
+        task_local_storage(:IJulia_task, "control handler")
+        eventloop(kernel.control_inproc_push[], kernel, control_msgs, HANDLERS)
     end
     kernel.requests_task[] = @async begin
-        task_local_storage(:IJulia_task, "requests handle/write task")
-        eventloop(kernel.requests[], kernel, request_msgs, handlers)
+        task_local_storage(:IJulia_task, "requests handler")
+        eventloop(kernel.requests_inproc_push[], kernel, request_msgs, HANDLERS)
     end
     kernel.iopub_task[] = @async begin
-        task_local_storage(:IJulia_task, "iopub handle/write task")
-        eventloop(kernel.requests[], kernel, iopub_msgs, iopub_handlers)
+        task_local_storage(:IJulia_task, "iopub handler")
+        eventloop(kernel.requests_inproc_push[], kernel, iopub_msgs, IOPUB_HANDLERS)
     end
 
     # msg channels should close when tasks are terminated
