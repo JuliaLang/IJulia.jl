@@ -274,31 +274,30 @@ end
                 @test length(IJulia._preexecute_hooks) == 1
                 @test nameof(IJulia._preexecute_hooks[1]) == :revise_hook
 
-                mktemp() do path, _
-                    write(path, "foo() = 1")
-                    code = """
-                           using Revise
-                           includet($(repr(path)))
-                           """
-                    @test msg_ok(execute(client, code))
+                path = tempname()
+                write(path, "foo() = 1")
+                code = """
+                       using Revise
+                       includet($(repr(path)));
+                       """
+                @test msg_ok(execute(client, code))
 
-                    # Test running the initial version of the code
+                # Test running the initial version of the code
+                client.execute("foo()")
+                msg = get_execute_result(client)
+                @test msg["content"]["data"]["text/plain"] == "1"
+
+                # Change the file and try again. Note that we allow multiple
+                # attempts because file events on Mac OS have a bit of
+                # latency so it might take some time for Revise to notice
+                # the update.
+                write(path, "foo() = 2")
+                ret = timedwait(10; pollint=0.5) do
                     client.execute("foo()")
                     msg = get_execute_result(client)
-                    @test msg["content"]["data"]["text/plain"] == "1"
-
-                    # Change the file and try again. Note that we allow multiple
-                    # attempts because file events on Mac OS have a bit of
-                    # latency so it might take some time for Revise to notice
-                    # the update.
-                    write(path, "foo() = 2")
-                    ret = timedwait(10; pollint=0.5) do
-                        client.execute("foo()")
-                        msg = get_execute_result(client)
-                        msg["content"]["data"]["text/plain"] == "2"
-                    end
-                    @test ret == :ok
+                    msg["content"]["data"]["text/plain"] == "2"
                 end
+                @test ret == :ok
             end
         end
 
