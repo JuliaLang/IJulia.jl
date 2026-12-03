@@ -75,6 +75,15 @@ function maybe_launch_precompile(kernel::Kernel)
     end
 end
 
+# When the user interrupts the kernel the InterruptException may be thrown to
+# one of the pollers' internal tasks, which would otherwise kill the poller.
+# Instead we forward it to the code-execution task like we do elsewhere.
+function forward_poller_interrupt(kernel::Kernel, e::InterruptException)
+    if isassigned(kernel.requests_task)
+        @async Base.throwto(kernel.requests_task[], e)
+    end
+end
+
 """
     init(args, kernel)
 
@@ -132,9 +141,27 @@ function init(args, kernel, profile=nothing)
     bind(kernel.raw_input[], "$(profile["transport"])://$(profile["ip"])$(sep)$(profile["stdin_port"])")
     bind(kernel.heartbeat[], "$(profile["transport"])://$(profile["ip"])$(sep)$(profile["hb_port"])")
 
+    # Create inproc socket pairs for bidirectional sockets
+    # Handlers send outgoing messages, conductor receives and forwards to Jupyter socket
+    for (name, send_ref, recv_ref) in [
+        ("requests", kernel.requests_inproc_push, kernel.requests_inproc_pull),
+        ("control", kernel.control_inproc_push, kernel.control_inproc_pull),
+    ]
+        send_ref[] = Socket(kernel.zmq_context[], PAIR)
+        recv_ref[] = Socket(kernel.zmq_context[], PAIR)
+        bind(recv_ref[], "inproc://ijulia-$(name)")
+        connect(send_ref[], "inproc://ijulia-$(name)")
+    end
+
+    # Create pollers
+    interrupt_handler = Base.Fix1(forward_poller_interrupt, kernel)
+    kernel.control_poller[] = Poller([kernel.control[], kernel.control_inproc_pull[]]; interrupt_handler)
+    kernel.requests_poller[] = Poller([kernel.requests[], kernel.requests_inproc_pull[]]; interrupt_handler)
+
     # associate a lock with each socket so that multi-part messages
     # on a given socket don't get inter-mingled between tasks.
-    for s in (kernel.publish[], kernel.raw_input[], kernel.requests[], kernel.control[])
+    for s in (kernel.publish[], kernel.raw_input[], kernel.requests[], kernel.control[],
+              kernel.requests_inproc_push[], kernel.control_inproc_push[])
         kernel.socket_locks[s] = ReentrantLock()
     end
 
