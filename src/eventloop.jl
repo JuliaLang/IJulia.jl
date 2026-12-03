@@ -32,10 +32,39 @@ function eventloop(socket, kernel)
                     # Try to keep going if we get an exception, but
                     # send the exception traceback to the front-ends.
                     # (Ignore SIGINT since this may just be a user-requested
-                    #  kernel interruption to interrupt long calculations.)
-                    content = error_content(e, msg="KERNEL EXCEPTION")
-                    map(s -> println(orig_stderr[], s), content["traceback"])
-                    send_ipython(kernel.publish[], kernel, msg_pub(kernel.execute_msg, "error", content))
+                    # kernel interruption to interrupt long calculations.)
+                    #
+                    # Reporting the exception must never throw, otherwise
+                    # it would escape and kill this task, after which the
+                    # kernel would silently stop responding to requests.
+                    bt = catch_backtrace()
+                    try
+                        content = error_content(e, bt; msg="KERNEL EXCEPTION")
+                        map(s -> println(orig_stderr[], s), content["traceback"])
+                        send_ipython(kernel.publish[], kernel, msg_pub(kernel.execute_msg, "error", content))
+                    catch report_ex
+                        report_bt = catch_backtrace()
+
+                        try
+                            println(orig_stderr[], "KERNEL EXCEPTION:")
+                            showerror(orig_stderr[], e, bt)
+                            println(orig_stderr[], "\n\nCaused this exception while reporting it to the front-ends:")
+                            showerror(orig_stderr[], report_ex, report_bt)
+                            println(orig_stderr[])
+                        catch
+                        end
+
+                        # Try sending a minimal error message that doesn't
+                        # depend on any of the display machinery.
+                        try
+                            evalue = "Failed to report a kernel exception, see the kernel logs for details."
+                            content = Dict("ename" => string(typeof(e)),
+                                           "evalue" => evalue,
+                                           "traceback" => [string(typeof(e)), evalue])
+                            send_ipython(kernel.publish[], kernel, msg_pub(kernel.execute_msg, "error", content))
+                        catch
+                        end
+                    end
                 end
             finally
                 flush_all()
