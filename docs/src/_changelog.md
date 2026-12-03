@@ -7,6 +7,16 @@ CurrentModule = IJulia
 This documents notable changes in IJulia.jl. The format is based on [Keep a
 Changelog](https://keepachangelog.com).
 
+## [v1.34.5] - 2026-12-03
+
+### Changed
+- Made the regex validation for kernel names more efficient ([#1257]).
+
+## [v1.34.4] - 2026-02-25
+
+### Fixed
+- Fixed 1-arg `undisplay()` method used by PyPlot.jl ([#1243]).
+
 ## [v1.34.3] - 2026-02-13
 
 ### Changed

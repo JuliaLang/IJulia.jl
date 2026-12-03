@@ -19,7 +19,7 @@ isyes(s) = isempty(s) || lowercase(strip(s)) in ("y", "yes")
 
 Return a `Cmd` for the program `subcommand`.
 """
-function find_jupyter_subcommand(subcommand::AbstractString, port::Union{Nothing,Int}=nothing)
+function find_jupyter_subcommand(subcommand::AbstractString, port::Union{Nothing,Int}=nothing)::Cmd
     jupyter = JUPYTER
     scriptdir = get_Conda() do Conda
         Conda.SCRIPTDIR
