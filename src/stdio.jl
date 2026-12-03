@@ -9,7 +9,7 @@ struct IJuliaStdio{IO_t <: IO} <: Base.AbstractPipe
     io::IOContext{IO_t}
 end
 IJuliaStdio(io::IO, stream::AbstractString="unknown") =
-    IJuliaStdio{typeof(io)}(IOContext(io, :color=>Base.have_color,
+    IJuliaStdio{typeof(io)}(IOContext(io, :color=>something(Base.have_color, false),
                             :jupyter_stream=>stream,
                             :displaysize=>displaysize()))
 Base.pipe_reader(io::IJuliaStdio) = io.io.io
