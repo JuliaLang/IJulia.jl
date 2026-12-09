@@ -146,8 +146,10 @@ Jupyter kernel list.
 
 # Defaults
 
-The kernel command is `julia -i --color=auto <options...> -e "import IJulia; IJulia.run_kernel()" {connection_file}`,
-so the `options` you pass come after the defaults.
+The kernel command is `julia -i --color=yes <options...> -e "import IJulia; IJulia.run_kernel()" {connection_file}`,
+so the `options` you pass come after the defaults. If `options` contains a
+`--color` argument (e.g. `"--color=auto"`), the default `--color=yes` is
+omitted.
 
 The keyword arguments default to:
 - `julia`: the `julia` executable of the running Julia session
@@ -199,7 +201,8 @@ function installkernel(name::AbstractString, julia_options::AbstractString...;
     @info("Installing '$displayname' kernelspec in $juliakspec")
     rm(juliakspec, force=true, recursive=true)
     try
-        kernelcmd_array = String[julia.exec..., "-i", "--color=auto"]
+        kernelcmd_array = String[julia.exec..., "-i"]
+        any(startswith("--color"), julia_options) || push!(kernelcmd_array, "--color=yes")
         append!(kernelcmd_array, julia_options)
         ijulia_dir = get(ENV, "IJULIA_DIR", dirname(@__DIR__)) # support non-Pkg IJulia installs
         append!(kernelcmd_array, ["-e", "import IJulia; IJulia.run_kernel()", "{connection_file}"])
