@@ -26,7 +26,7 @@ The `kernel.json` file for the `IJulia` kernel should look something like this:
   "argv": [
     "/home/user/.julia/juliaup/julia-1.11.5+0.x64.linux.gnu/bin/julia",
     "-i",
-    "--color=yes",
+    "--color=auto",
     "--project=@.",
     "-e",
     "import IJulia; IJulia.run_kernel()",

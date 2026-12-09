@@ -144,6 +144,24 @@ optimization flag and `FOO=yes` is included in the environment variables.
 The `displayname` argument can be used to customize the name displayed in the
 Jupyter kernel list.
 
+# Defaults
+
+The kernel command is `julia -i --color=auto <options...> -e "import IJulia; IJulia.run_kernel()" {connection_file}`,
+so the `options` you pass come after the defaults.
+
+The keyword arguments default to:
+- `julia`: the `julia` executable of the running Julia session
+  (`joinpath(Sys.BINDIR, "julia")`).
+- `specname`: `name` lowercased, with spaces replaced by `-`, other special
+  characters replaced by `_`, and `-<major>.<minor>` of the Julia version
+  appended (e.g. `"julia-o3-1.11"`).
+- `displayname`: `name` followed by ` <major>.<minor>` of the Julia version
+  (e.g. `"Julia O3 1.11"`).
+- `env`: an empty `Dict()`.
+
+The kernelspec's `interrupt_mode` is set to `"signal"`, except on Windows where
+it is `"message"`.
+
 The returned `kernelpath` is the path of the installed kernel directory,
 something like `/...somepath.../kernels/julia-o3-1.6` (in Julia 1.6).  The
 `specname` argument can be passed to alter the name of this directory (which
@@ -181,7 +199,7 @@ function installkernel(name::AbstractString, julia_options::AbstractString...;
     @info("Installing '$displayname' kernelspec in $juliakspec")
     rm(juliakspec, force=true, recursive=true)
     try
-        kernelcmd_array = String[julia.exec..., "-i", "--color=yes"]
+        kernelcmd_array = String[julia.exec..., "-i", "--color=auto"]
         append!(kernelcmd_array, julia_options)
         ijulia_dir = get(ENV, "IJULIA_DIR", dirname(@__DIR__)) # support non-Pkg IJulia installs
         append!(kernelcmd_array, ["-e", "import IJulia; IJulia.run_kernel()", "{connection_file}"])
