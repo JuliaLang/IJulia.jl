@@ -146,10 +146,9 @@ Jupyter kernel list.
 
 # Defaults
 
-The kernel command is `julia -i --color=yes <options...> -e "import IJulia; IJulia.run_kernel()" {connection_file}`,
-so the `options` you pass come after the defaults. If `options` contains a
-`--color` argument (e.g. `"--color=auto"`), the default `--color=yes` is
-omitted.
+By default the kernel command is `julia -i --color=yes <options...> -e "import IJulia; IJulia.run_kernel()" {connection_file}`,
+If `options` contains a `--color` argument (e.g. `"--color=auto"`), the default
+`--color=yes` is omitted.
 
 The keyword arguments default to:
 - `julia`: the `julia` executable of the running Julia session
