@@ -16,6 +16,8 @@ import IJulia: JSONX
                 @test k["display_name"] == "ijuliatest $(VERSION.major).$(VERSION.minor)$(debugdesc)"
                 @test k["argv"][end] == "{connection_file}"
                 @test k["argv"][end-4:end-3] == ["-O3", "-p2"]
+                @test count(startswith("--color"), k["argv"]) == 1
+                @test "--color=yes" in k["argv"]
                 @test k["language"] == "julia"
                 @test k["env"]["FOO"] == "yes"
             end
@@ -33,6 +35,19 @@ import IJulia: JSONX
             end
         finally
             rm(kspec, force=true, recursive=true)
+        end
+    end
+
+    for color_args in (("--color=auto",), ("--color", "no"))
+        let kspec = IJulia.installkernel("ijuliatest", "-O3", color_args...;
+                                         specname="Yef1rLr4kXKxq9rbEh3m-color")
+            try
+                k = JSONX.parsefile(joinpath(kspec, "kernel.json"))
+                @test count(startswith("--color"), k["argv"]) == 1
+                @test k["argv"][end-3-length(color_args):end-3] == ["-O3", color_args...]
+            finally
+                rm(kspec, force=true, recursive=true)
+            end
         end
     end
 
